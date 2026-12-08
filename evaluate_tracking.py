@@ -13,7 +13,7 @@ def main():
     parser.add_argument("--samples", type=int, default=50)
     args = parser.parse_args()
 
-    # Load the tracked coordinates
+    # load coords from the tracking csv
     tracked_positions = {}
 
     with open(args.csv_file, newline="") as file:
@@ -29,7 +29,7 @@ def main():
         print("No tracking coordinates found")
         return
 
-    # Open the original video
+    # Load original video
     capture = cv2.VideoCapture(args.video)
 
     if not capture.isOpened():
@@ -37,16 +37,15 @@ def main():
         return
 
     capture.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
-
     total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
 
-    # Check the requested sample size
+    # make sure sample size is valid
     if args.samples < 2 or args.samples > total_frames - 1:
         print("Invalid sample size")
         capture.release()
         return
 
-    # Select evenly spaced frames after initialisation
+    # spread samples evenly across the video, skipping frame 0
     sample_frames = [
         1 + round(i * (total_frames - 2) / (args.samples - 1))
         for i in range(args.samples)
@@ -55,10 +54,7 @@ def main():
     results = []
     errors = []
 
-    cv2.namedWindow(
-        "PowerTrack Evaluation",
-        cv2.WINDOW_AUTOSIZE
-    )
+    cv2.namedWindow("PowerTrack Evaluation", cv2.WINDOW_AUTOSIZE)
 
     print(f"Total video frames: {total_frames}")
     print(f"Frames selected for evaluation: {args.samples}")
@@ -74,7 +70,7 @@ def main():
             print(f"Could not read frame {frame_number}")
             continue
 
-        # Resize the frame without stretching
+        # resize frame to fit the window
         height, width = frame.shape[:2]
         scale = min(960 / width, 720 / height)
 
@@ -85,21 +81,18 @@ def main():
 
         selected = []
 
-        # Record the manually selected position
+        # get position clicked by user
         def select_point(event, x, y, flags, param):
             if event == cv2.EVENT_LBUTTONDOWN:
                 selected.clear()
                 selected.append((x, y))
 
-        cv2.setMouseCallback(
-            "PowerTrack Evaluation",
-            select_point
-        )
+        cv2.setMouseCallback("PowerTrack Evaluation", select_point)
 
         while True:
             preview = display.copy()
 
-            # Display the evaluation progress
+            # show current frame and progress
             cv2.putText(
                 preview,
                 f"Frame {frame_number} - {index + 1}/{len(sample_frames)}",
@@ -110,15 +103,9 @@ def main():
                 2
             )
 
-            # Display the selected point
+            # draw point where user clicked
             if selected:
-                cv2.circle(
-                    preview,
-                    selected[0],
-                    4,
-                    (255, 0, 0),
-                    -1
-                )
+                cv2.circle(preview, selected[0], 4, (255, 0, 0), -1)
 
             cv2.imshow("PowerTrack Evaluation", preview)
 
@@ -133,16 +120,11 @@ def main():
             if key in (13, 32) and selected:
                 break
 
-        # Convert to original frame coordinates
-        manual_x = round(
-            selected[0][0] * width / display.shape[1]
-        )
+        # convert clicked coords back to original video size
+        manual_x = round(selected[0][0] * width / display.shape[1])
+        manual_y = round(selected[0][1] * height / display.shape[0])
 
-        manual_y = round(
-            selected[0][1] * height / display.shape[0]
-        )
-
-        # Check if tracking coordinates exist
+        # skip error calculation if tracking failed on this frame
         if frame_number not in tracked_positions:
             print(f"No tracked position for frame {frame_number}")
 
@@ -159,7 +141,7 @@ def main():
 
         tracked_x, tracked_y = tracked_positions[frame_number]
 
-        # Calculate the positional error
+        # distance between manual point and tracked point
         error = math.hypot(
             tracked_x - manual_x,
             tracked_y - manual_y
@@ -167,7 +149,6 @@ def main():
 
         errors.append(error)
 
-        # Store the evaluation result
         results.append([
             frame_number,
             manual_x,
@@ -177,15 +158,12 @@ def main():
             round(error, 2)
         ])
 
-        print(
-            f"Frame {frame_number}: "
-            f"Error = {error:.2f} pixels"
-        )
+        print(f"Frame {frame_number}: Error = {error:.2f} pixels")
 
     capture.release()
     cv2.destroyAllWindows()
 
-    # Save the evaluation results
+    # Save results in the same folder as tracking csv
     output_file = Path(args.csv_file).with_name(
         f"tracking_evaluation_{args.samples}_frames.csv"
     )
@@ -204,7 +182,7 @@ def main():
 
         writer.writerows(results)
 
-    # Display the evaluation statistics
+    # print evaluation results
     print("\nEvaluation results")
     print(f"Total video frames: {total_frames}")
     print(f"Frames sampled: {len(sample_frames)}")
@@ -215,6 +193,7 @@ def main():
     print(f"Video coverage: {coverage:.2f}%")
 
     if errors:
+        # calculate error statistics
         mean_error = sum(errors) / len(errors)
         maximum_error = max(errors)
         minimum_error = min(errors)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def resize_frame(frame):
-    # Resize the display without stretching
+    # Resize video to fit the window
     height, width = frame.shape[:2]
     scale = min(960 / width, 720 / height)
 
@@ -17,14 +17,14 @@ def resize_frame(frame):
 
 
 def export_coordinates(video, coordinates, fps):
-    # Create the output folder
+    # create output folder if needed
     output_folder = Path("outputs")
     output_folder.mkdir(exist_ok=True)
 
     video_name = Path(video).stem
     output_file = output_folder / f"{video_name}_csrt.csv"
 
-    # Save the coordinates
+    # write coords to csv
     with output_file.open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["frame", "time_seconds", "x_pixels", "y_pixels"])
@@ -41,15 +41,15 @@ def main():
     parser.add_argument("video", help="Path to the lifting video")
     args = parser.parse_args()
 
-    # Open the selected video
+    # Load video
     capture = cv2.VideoCapture(args.video)
 
     if not capture.isOpened():
         print("Could not open video")
         return
 
+    # fix video orientation
     capture.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
-
     fps = capture.get(cv2.CAP_PROP_FPS)
 
     print("Video loaded successfully")
@@ -57,7 +57,6 @@ def main():
 
     cv2.namedWindow("PowerTrack", cv2.WINDOW_AUTOSIZE)
 
-    # Read the first frame
     success, first_frame = capture.read()
 
     if not success:
@@ -68,7 +67,7 @@ def main():
 
     selection_frame = resize_frame(first_frame)
 
-    # Select the object to track
+    # User selects the object
     x, y, w, h = cv2.selectROI(
         "PowerTrack",
         selection_frame,
@@ -82,31 +81,30 @@ def main():
         cv2.destroyAllWindows()
         return
 
-    # Convert to original frame coordinates
+    # convert selection back to original frame size
     height, width = first_frame.shape[:2]
+    scale_x = width / selection_frame.shape[1]
+    scale_y = height / selection_frame.shape[0]
 
     bbox = (
-        round(x * width / selection_frame.shape[1]),
-        round(y * height / selection_frame.shape[0]),
-        round(w * width / selection_frame.shape[1]),
-        round(h * height / selection_frame.shape[0])
+        round(x * scale_x),
+        round(y * scale_y),
+        round(w * scale_x),
+        round(h * scale_y)
     )
 
     print(f"Selected object: {bbox}")
 
-    # Initialise the CSRT tracker
+    # setup CSRT tracker
     tracker = cv2.TrackerCSRT_create()
     tracker.init(first_frame, bbox)
-
-    # Store tracking coordinates
-    coordinates = []
-    bar_path = []
 
     x, y, w, h = bbox
     centre = (x + w // 2, y + h // 2)
 
-    coordinates.append((0, centre[0], centre[1]))
-    bar_path.append(centre)
+    # Store starting position
+    coordinates = [(0, centre[0], centre[1])]
+    bar_path = [centre]
 
     frame_number = 0
     tracked_frames = 1
@@ -114,16 +112,13 @@ def main():
 
     print("Tracking started")
 
-    # Create the output folder
     output_folder = Path("outputs")
     output_folder.mkdir(exist_ok=True)
 
     video_name = Path(args.video).stem
     output_video = output_folder / f"{video_name}_analysed.mp4"
 
-    # Set up the video writer
-    height, width = first_frame.shape[:2]
-
+    # setup video export
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
 
     writer = cv2.VideoWriter(
@@ -151,26 +146,22 @@ def main():
 
         frame_number += 1
 
-        # Update the tracked object
+        # get new position of the object
         tracked, bbox = tracker.update(frame)
 
         if tracked:
             x, y, w, h = map(int, bbox)
 
-            # Calculate the centre of the object
+            # get centre of the box
             centre_x = x + w // 2
             centre_y = y + h // 2
             centre = (centre_x, centre_y)
 
-            # Record the current position
-            coordinates.append(
-                (frame_number, centre_x, centre_y)
-            )
-
+            coordinates.append((frame_number, centre_x, centre_y))
             bar_path.append(centre)
             tracked_frames += 1
 
-            # Draw the tracking box
+            # Green tracking box
             cv2.rectangle(
                 frame,
                 (x, y),
@@ -179,14 +170,8 @@ def main():
                 4
             )
 
-            # Draw the centre point
-            cv2.circle(
-                frame,
-                centre,
-                10,
-                (0, 255, 255),
-                -1
-            )
+            # yellow centre point
+            cv2.circle(frame, centre, 10, (0, 255, 255), -1)
 
             cv2.putText(
                 frame,
@@ -211,7 +196,7 @@ def main():
         else:
             lost_frames += 1
 
-            # Break the path when tracking is lost
+            # leave a gap if tracking is lost
             bar_path.append(None)
 
             cv2.putText(
@@ -224,37 +209,29 @@ def main():
                 3
             )
 
-        # Draw the bar path
+        # connect previous points to draw the bar path
         for i in range(1, len(bar_path)):
             previous = bar_path[i - 1]
             current = bar_path[i]
 
             if previous is not None and current is not None:
-                cv2.line(
-                    frame,
-                    previous,
-                    current,
-                    (0, 0, 255),
-                    5
-                )
+                cv2.line(frame, previous, current, (0, 0, 255), 5)
 
-        # Save the analysed frame
         writer.write(frame)
-
         cv2.imshow("PowerTrack", resize_frame(frame))
 
-        # Press Q to close the video
+        # press Q to exit
         if cv2.waitKey(delay) & 0xFF == ord("q"):
             break
 
-    # Close the video resources
+    # Close everything after processing
     capture.release()
     writer.release()
     cv2.destroyAllWindows()
 
     print(f"Analysed video saved to: {output_video}")
 
-    # Display the tracking results
+    # print results
     print("\nTracking results")
     print(f"Frames analysed: {frame_number + 1}")
     print(f"Successfully tracked: {tracked_frames}")

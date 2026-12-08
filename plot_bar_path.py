@@ -13,7 +13,7 @@ def main():
     x_positions = []
     y_positions = []
 
-    # Read the recorded coordinates
+    # load coords from csv
     with open(args.csv_file, newline="") as file:
         reader = csv.DictReader(file)
 
@@ -25,46 +25,33 @@ def main():
         print("No coordinates found")
         return
 
-    # Create the bar path graph
+    # setup graph
     fig, ax = plt.subplots(figsize=(7, 9))
 
-    ax.plot(
-        x_positions,
-        y_positions,
-        color="red",
-        linewidth=1.5,
-        label="Bar path"
-    )
+    ax.plot(x_positions, y_positions, color="red",
+            linewidth=1.5, label="Bar path")
 
-    # Display the start and end positions
-    ax.scatter(
-        x_positions[0],
-        y_positions[0],
-        color="green",
-        label="Start",
-        zorder=3
-    )
+    # mark start and end of the bar path
+    ax.scatter(x_positions[0], y_positions[0],
+               color="green", label="Start", zorder=3)
 
-    ax.scatter(
-        x_positions[-1],
-        y_positions[-1],
-        color="blue",
-        label="End",
-        zorder=3
-    )
+    ax.scatter(x_positions[-1], y_positions[-1],
+               color="blue", label="End", zorder=3)
 
     ax.set_title("PowerTrack - Bar Path")
     ax.set_xlabel("X position (pixels)")
     ax.set_ylabel("Y position (pixels)")
 
-    # Match the video coordinate system
+    # flip y axis to match the video
     ax.invert_yaxis()
+
+    # keep both axes on the same scale
     ax.set_aspect("equal")
 
     ax.grid(True, alpha=0.3)
     ax.legend()
 
-    # Save the graph
+    # save graph as png
     output_file = Path(args.csv_file).with_suffix(".png")
 
     fig.tight_layout()
