@@ -1,3 +1,4 @@
+
 import cv2
 import argparse
 import csv
@@ -13,6 +14,7 @@ def resize_frame(frame):
         frame,
         (round(width * scale), round(height * scale))
     )
+
 
 def export_coordinates(video, coordinates, fps):
     # Create the output folder
@@ -112,6 +114,33 @@ def main():
 
     print("Tracking started")
 
+    # Create the output folder
+    output_folder = Path("outputs")
+    output_folder.mkdir(exist_ok=True)
+
+    video_name = Path(args.video).stem
+    output_video = output_folder / f"{video_name}_analysed.mp4"
+
+    # Set up the video writer
+    height, width = first_frame.shape[:2]
+
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+    writer = cv2.VideoWriter(
+        str(output_video),
+        fourcc,
+        fps if fps > 0 else 30,
+        (width, height)
+    )
+
+    if not writer.isOpened():
+        print("Could not create output video")
+        capture.release()
+        cv2.destroyAllWindows()
+        return
+
+    writer.write(first_frame)
+
     delay = max(1, round(1000 / fps)) if fps > 0 else 33
 
     while True:
@@ -209,16 +238,23 @@ def main():
                     5
                 )
 
+        # Save the analysed frame
+        writer.write(frame)
+
         cv2.imshow("PowerTrack", resize_frame(frame))
 
         # Press Q to close the video
         if cv2.waitKey(delay) & 0xFF == ord("q"):
             break
 
+    # Close the video resources
     capture.release()
+    writer.release()
     cv2.destroyAllWindows()
 
-        # Display the tracking results
+    print(f"Analysed video saved to: {output_video}")
+
+    # Display the tracking results
     print("\nTracking results")
     print(f"Frames analysed: {frame_number + 1}")
     print(f"Successfully tracked: {tracked_frames}")
