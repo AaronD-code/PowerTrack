@@ -75,6 +75,20 @@ def main():
     tracker = cv2.TrackerCSRT_create()
     tracker.init(first_frame, bbox)
 
+    # Store tracking coordinates
+    coordinates = []
+    bar_path = []
+
+    x, y, w, h = bbox
+    centre = (x + w // 2, y + h // 2)
+
+    coordinates.append((0, centre[0], centre[1]))
+    bar_path.append(centre)
+
+    frame_number = 0
+    tracked_frames = 1
+    lost_frames = 0
+
     print("Tracking started")
 
     delay = max(1, round(1000 / fps)) if fps > 0 else 33
@@ -85,19 +99,43 @@ def main():
         if not success:
             break
 
-        # Update the position of the tracked object
+        frame_number += 1
+
+        # Update the tracked object
         tracked, bbox = tracker.update(frame)
 
         if tracked:
             x, y, w, h = map(int, bbox)
 
-            # Draw a box around the tracked object
+            # Calculate the centre of the object
+            centre_x = x + w // 2
+            centre_y = y + h // 2
+            centre = (centre_x, centre_y)
+
+            # Record the current position
+            coordinates.append(
+                (frame_number, centre_x, centre_y)
+            )
+
+            bar_path.append(centre)
+            tracked_frames += 1
+
+            # Draw the tracking box
             cv2.rectangle(
                 frame,
                 (x, y),
                 (x + w, y + h),
                 (0, 255, 0),
                 4
+            )
+
+            # Draw the centre point
+            cv2.circle(
+                frame,
+                centre,
+                10,
+                (0, 255, 255),
+                -1
             )
 
             cv2.putText(
@@ -110,7 +148,22 @@ def main():
                 3
             )
 
+            cv2.putText(
+                frame,
+                f"X: {centre_x} Y: {centre_y}",
+                (20, 110),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1.2,
+                (0, 255, 255),
+                3
+            )
+
         else:
+            lost_frames += 1
+
+            # Break the path when tracking is lost
+            bar_path.append(None)
+
             cv2.putText(
                 frame,
                 "Tracking lost",
@@ -121,6 +174,20 @@ def main():
                 3
             )
 
+        # Draw the bar path
+        for i in range(1, len(bar_path)):
+            previous = bar_path[i - 1]
+            current = bar_path[i]
+
+            if previous is not None and current is not None:
+                cv2.line(
+                    frame,
+                    previous,
+                    current,
+                    (0, 0, 255),
+                    5
+                )
+
         cv2.imshow("PowerTrack", resize_frame(frame))
 
         # Press Q to close the video
@@ -129,6 +196,13 @@ def main():
 
     capture.release()
     cv2.destroyAllWindows()
+
+    # Display the tracking results
+    print("\nTracking results")
+    print(f"Frames analysed: {frame_number + 1}")
+    print(f"Successfully tracked: {tracked_frames}")
+    print(f"Tracking failures: {lost_frames}")
+    print(f"Coordinates recorded: {len(coordinates)}")
 
 
 if __name__ == "__main__":
