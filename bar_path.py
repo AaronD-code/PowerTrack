@@ -2,6 +2,17 @@ import cv2
 import argparse
 
 
+def resize_frame(frame):
+    # Resize the display without stretching
+    height, width = frame.shape[:2]
+    scale = min(960 / width, 720 / height)
+
+    return cv2.resize(
+        frame,
+        (round(width * scale), round(height * scale))
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("video", help="Path to the lifting video")
@@ -14,7 +25,6 @@ def main():
         print("Could not open video")
         return
 
-    # Apply the correct video orientation
     capture.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
 
     fps = capture.get(cv2.CAP_PROP_FPS)
@@ -33,24 +43,15 @@ def main():
         cv2.destroyAllWindows()
         return
 
-    # Resize the frame for object selection
-    height, width = first_frame.shape[:2]
-    scale = min(960 / width, 720 / height)
-
-    selection_frame = cv2.resize(
-        first_frame,
-        (round(width * scale), round(height * scale))
-    )
+    selection_frame = resize_frame(first_frame)
 
     # Select the object to track
-    roi = cv2.selectROI(
+    x, y, w, h = cv2.selectROI(
         "PowerTrack",
         selection_frame,
         showCrosshair=True,
         fromCenter=False
     )
-
-    x, y, w, h = roi
 
     if w == 0 or h == 0:
         print("No object selected")
@@ -59,6 +60,8 @@ def main():
         return
 
     # Convert to original frame coordinates
+    height, width = first_frame.shape[:2]
+
     bbox = (
         round(x * width / selection_frame.shape[1]),
         round(y * height / selection_frame.shape[0]),
@@ -68,6 +71,12 @@ def main():
 
     print(f"Selected object: {bbox}")
 
+    # Initialise the CSRT tracker
+    tracker = cv2.TrackerCSRT_create()
+    tracker.init(first_frame, bbox)
+
+    print("Tracking started")
+
     delay = max(1, round(1000 / fps)) if fps > 0 else 33
 
     while True:
@@ -76,16 +85,43 @@ def main():
         if not success:
             break
 
-        # Resize the display without stretching
-        height, width = frame.shape[:2]
-        scale = min(960 / width, 720 / height)
+        # Update the position of the tracked object
+        tracked, bbox = tracker.update(frame)
 
-        display_frame = cv2.resize(
-            frame,
-            (round(width * scale), round(height * scale))
-        )
+        if tracked:
+            x, y, w, h = map(int, bbox)
 
-        cv2.imshow("PowerTrack", display_frame)
+            # Draw a box around the tracked object
+            cv2.rectangle(
+                frame,
+                (x, y),
+                (x + w, y + h),
+                (0, 255, 0),
+                4
+            )
+
+            cv2.putText(
+                frame,
+                "Tracking",
+                (20, 60),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1.5,
+                (0, 255, 0),
+                3
+            )
+
+        else:
+            cv2.putText(
+                frame,
+                "Tracking lost",
+                (20, 60),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1.5,
+                (0, 0, 255),
+                3
+            )
+
+        cv2.imshow("PowerTrack", resize_frame(frame))
 
         # Press Q to close the video
         if cv2.waitKey(delay) & 0xFF == ord("q"):
