@@ -1,5 +1,7 @@
 import cv2
 import argparse
+import csv
+from pathlib import Path
 
 
 def resize_frame(frame):
@@ -11,6 +13,25 @@ def resize_frame(frame):
         frame,
         (round(width * scale), round(height * scale))
     )
+
+def export_coordinates(video, coordinates, fps):
+    # Create the output folder
+    output_folder = Path("outputs")
+    output_folder.mkdir(exist_ok=True)
+
+    video_name = Path(video).stem
+    output_file = output_folder / f"{video_name}_csrt.csv"
+
+    # Save the coordinates
+    with output_file.open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["frame", "time_seconds", "x_pixels", "y_pixels"])
+
+        for frame, x, y in coordinates:
+            time = round(frame / fps, 4) if fps > 0 else ""
+            writer.writerow([frame, time, x, y])
+
+    print(f"Coordinates saved to: {output_file}")
 
 
 def main():
@@ -197,12 +218,14 @@ def main():
     capture.release()
     cv2.destroyAllWindows()
 
-    # Display the tracking results
+        # Display the tracking results
     print("\nTracking results")
     print(f"Frames analysed: {frame_number + 1}")
     print(f"Successfully tracked: {tracked_frames}")
     print(f"Tracking failures: {lost_frames}")
     print(f"Coordinates recorded: {len(coordinates)}")
+
+    export_coordinates(args.video, coordinates, fps)
 
 
 if __name__ == "__main__":
